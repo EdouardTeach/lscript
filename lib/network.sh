@@ -87,7 +87,7 @@ net_detect_defaults() {
             if [[ "$persist" == "true" ]]; then
                 config_set WLAN_IFACE "$wlan"
             else
-                LSCRIPT_CFG[WLAN_IFACE]="$wlan"
+                config_set_memory WLAN_IFACE "$wlan"
             fi
         fi
     fi
@@ -96,7 +96,7 @@ net_detect_defaults() {
         if [[ "$persist" == "true" ]]; then
             config_set WLAN_MON_IFACE "${wlan}mon"
         else
-            LSCRIPT_CFG[WLAN_MON_IFACE]="${wlan}mon"
+            config_set_memory WLAN_MON_IFACE "${wlan}mon"
         fi
     fi
 
@@ -112,7 +112,7 @@ net_detect_defaults() {
             if [[ "$persist" == "true" ]]; then
                 config_set ETH_IFACE "$eth"
             else
-                LSCRIPT_CFG[ETH_IFACE]="$eth"
+                config_set_memory ETH_IFACE "$eth"
             fi
         fi
     fi

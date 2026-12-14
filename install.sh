@@ -99,9 +99,12 @@ if [[ "$INSTALL_MODE" == "user" ]]; then
             ;;
         *)
             ui_warn "$TARGET_BIN_DIR is not currently in your PATH."
+            # shellcheck disable=SC2016
             ensure_path_in_rc "${HOME}/.bashrc" 'export PATH="$HOME/.local/bin:$PATH"'
+            # shellcheck disable=SC2016
             ensure_path_in_rc "${HOME}/.zshrc" 'export PATH="$HOME/.local/bin:$PATH"'
             if [[ -f "${HOME}/.config/fish/config.fish" ]]; then
+                # shellcheck disable=SC2016
                 ensure_path_in_rc "${HOME}/.config/fish/config.fish" 'fish_add_path $HOME/.local/bin'
             fi
             ;;

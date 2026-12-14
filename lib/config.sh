@@ -20,8 +20,9 @@ fi
 if [[ -f "$LSCRIPT_HOME/version.txt" ]]; then
     LSCRIPT_VERSION="$(tr -d '[:space:]' < "$LSCRIPT_HOME/version.txt")"
 else
-    LSCRIPT_VERSION="3.0.0"
+    LSCRIPT_VERSION="3.2.0"
 fi
+export LSCRIPT_VERSION LSCRIPT_REPO LSCRIPT_BRANCH
 
 # XDG Base Directory paths
 LSCRIPT_CONFIG_DIR="${LSCRIPT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/lscript}"
@@ -36,6 +37,10 @@ LSCRIPT_TOOLS_DIR="${LSCRIPT_TOOLS_DIR:-$LSCRIPT_DATA_DIR/tools}"
 LSCRIPT_WORKSPACES_DIR="${LSCRIPT_WORKSPACES_DIR:-$LSCRIPT_DATA_DIR/workspaces}"
 LSCRIPT_HANDSHAKES_DIR="$LSCRIPT_DATA_DIR/handshakes"
 LSCRIPT_WORDLISTS_DIR="$LSCRIPT_DATA_DIR/wordlists"
+export LSCRIPT_CONFIG_DIR LSCRIPT_DATA_DIR LSCRIPT_CACHE_DIR \
+       LSCRIPT_CONFIG_FILE LSCRIPT_SHORTCUTS_FILE LSCRIPT_MODULES_DIR \
+       LSCRIPT_USER_TOOLS_DIR LSCRIPT_TOOLS_DIR LSCRIPT_WORKSPACES_DIR \
+       LSCRIPT_HANDSHAKES_DIR LSCRIPT_WORDLISTS_DIR
 
 # In-memory configuration map
 declare -gA LSCRIPT_CFG=()
@@ -132,7 +137,7 @@ config_get() {
     fi
 }
 
-config_set() {
+config_set_memory() {
     local key="$1"
     local val="$2"
     if [[ ! "$key" =~ ^[A-Z0-9_]+$ ]]; then
@@ -140,5 +145,11 @@ config_set() {
         return 1
     fi
     LSCRIPT_CFG["$key"]="$val"
+}
+
+config_set() {
+    local key="$1"
+    local val="$2"
+    config_set_memory "$key" "$val" || return 1
     config_save
 }

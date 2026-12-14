@@ -41,7 +41,6 @@ declare -gA TOOL_GO=()
 declare -gA TOOL_GIT_REPO=()
 declare -gA TOOL_GIT_BIN=()
 declare -gA TOOL_PRIV=()
-declare -gA TOOL_SOURCE_FILE=()
 _LSCRIPT_TOOLS_LOADED="false"
 
 # Normalize legacy/short category aliases to canonical Kali category keys
@@ -133,7 +132,6 @@ _tools_load_file() {
     TOOL_GIT_REPO["$id"]="$git_repo"
     TOOL_GIT_BIN["$id"]="$git_bin"
     TOOL_PRIV["$id"]="$priv"
-    TOOL_SOURCE_FILE["$id"]="$file"
 }
 
 tools_load_modules() {
@@ -153,7 +151,6 @@ tools_load_modules() {
     TOOL_GIT_REPO=()
     TOOL_GIT_BIN=()
     TOOL_PRIV=()
-    TOOL_SOURCE_FILE=()
 
     local f
     if [[ -d "$LSCRIPT_MODULES_DIR" ]]; then
@@ -459,9 +456,9 @@ tools_scan_installed() {
 
     if [[ "${#extra_kali[@]}" -gt 0 ]]; then
         printf '\n%sAdditional Kali OS tools discovered (%d):%s\n' "$C_YELLOW" "${#extra_kali[@]}" "$C_RESET"
-        local kid kcat kbin kdesc
+        local kid kcat kdesc
         for kline in "${extra_kali[@]}"; do
-            IFS='|' read -r kid kcat kbin kdesc <<< "$kline"
+            IFS='|' read -r kid kcat _ kdesc <<< "$kline"
             printf '    %s[+]%s %-18s [%-21s] %s\n' "$C_GREEN" "$C_RESET" "$kid" "$kcat" "$kdesc"
         done
         printf '  Tip: Run "l --import-kali" to register these in ~/.config/lscript/tools.d/\n'

@@ -29,6 +29,7 @@ else
     C_WHITE=$'\e[1;37m'
     C_GRAY=$'\e[0;37m'
 fi
+export C_RESET C_BOLD C_RED C_GREEN C_YELLOW C_BLUE C_MAGENTA C_CYAN C_WHITE C_GRAY
 
 ui_logo_color() {
     local name="${1:-red}"
