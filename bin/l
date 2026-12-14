@@ -35,6 +35,10 @@ source "$LSCRIPT_HOME/lib/shortcuts.sh"
 source "$LSCRIPT_HOME/lib/tools.sh"
 # shellcheck source=lib/wifi.sh
 source "$LSCRIPT_HOME/lib/wifi.sh"
+# shellcheck source=lib/osint.sh
+source "$LSCRIPT_HOME/lib/osint.sh"
+# shellcheck source=lib/pentest.sh
+source "$LSCRIPT_HOME/lib/pentest.sh"
 # shellcheck source=lib/updater.sh
 source "$LSCRIPT_HOME/lib/updater.sh"
 
@@ -44,19 +48,37 @@ The LAZY Script (lscript) v${LSCRIPT_VERSION}
 Repository: https://github.com/${LSCRIPT_REPO}
 
 Usage:
-  l                 Launch interactive menu
-  l --doctor        Show system, distro, terminal, and dependency diagnostics
-  l --version       Print version
-  l --help          Show this help message
-  l <shortcut>      Run a saved custom keyboard shortcut directly
+  l                              Launch interactive menu
+  l --doctor                     Show system, distro, backends, and dependency diagnostics
+  l --scan-installed             Detect Kali & security tools already installed on this OS
+  l --import-kali                Import extra Kali OS .desktop tools into ~/.config/lscript/tools.d
+  l --list-categories            List all Kali tool categories and installed counts
+  l --kali-installer             Open interactive Kali category & profile installer
+  l --install-metapackage <cat>  Install official Kali metapackage for a category
+  l --install-category <cat>     Install a Kali category (metapackage or tool-by-tool)
+  l --install <tool...>          Install one or more tools using best available backend
+  l --search <query>             Search declarative tool modules
+  l --osint                      Open dedicated OSINT & passive recon toolkit
+  l --osint-domain <domain>      Run passive DNS/WHOIS/DMARC recon bundle
+  l --workspace <name> [target]  Create or switch active engagement workspace
+  l --note "<text>"              Append timestamped note to active workspace
+  l --cidr <cidr>                Calculate subnet range & usable hosts
+  l --hash-id <hash>             Identify hash algorithm format
+  l --check-updates              Check installed tools for available updates and prompt
+  l --update-tools               Update git/pipx/brew/system tools
+  l --version                    Print version
+  l --help                       Show this help message
+  l <shortcut>                   Run a saved custom keyboard shortcut directly
 EOF
 }
 
 run_doctor() {
+    tools_load_modules
     ui_header "lscript Diagnostics (v${LSCRIPT_VERSION})"
     printf '  Install dir     : %s\n' "$LSCRIPT_HOME"
     printf '  Config dir      : %s\n' "$LSCRIPT_CONFIG_DIR"
     printf '  Data dir        : %s\n' "$LSCRIPT_DATA_DIR"
+    printf '  Tool modules    : %d loaded (%s + %s)\n' "${#LSCRIPT_TOOL_IDS[@]}" "$LSCRIPT_MODULES_DIR" "$LSCRIPT_USER_TOOLS_DIR"
     printf '  Repository      : https://github.com/%s (%s)\n' "$LSCRIPT_REPO" "$LSCRIPT_BRANCH"
     printf '  Distribution    : %s (family: %s, immutable: %s)\n' "$DISTRO_NAME" "$DISTRO_FAMILY" "$IS_IMMUTABLE"
     printf '  Package manager : %s\n' "$PKG_MANAGER"
@@ -66,9 +88,9 @@ run_doctor() {
         "$(config_get WLAN_MON_IFACE "unset")" \
         "$(config_get ETH_IFACE "unset")"
 
-    printf '%sCore commands:%s\n' "$C_BOLD" "$C_RESET"
+    printf '%sCore commands & install backends:%s\n' "$C_BOLD" "$C_RESET"
     local cmd
-    for cmd in bash ip iw curl git sudo jq; do
+    for cmd in bash ip iw curl git sudo jq brew pipx go; do
         if command -v "$cmd" >/dev/null 2>&1; then
             printf '  %s[OK]%s %-12s %s\n' "$C_GREEN" "$C_RESET" "$cmd" "$(command -v "$cmd")"
         else
@@ -112,6 +134,7 @@ settings_menu() {
         printf '  %s5)%s Logo color           : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get LOGO_COLOR "red")" "$C_RESET"
         printf '  %s6)%s Terminal emulator    : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get TERMINAL_CMD "auto")" "$C_RESET"
         printf '  %s7)%s Update repository    : %s%s (%s)%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$LSCRIPT_REPO" "$LSCRIPT_BRANCH" "$C_RESET"
+        printf '  %s8)%s Check updates on run : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get CHECK_UPDATES_ON_START "yes")" "$C_RESET"
         printf '  %s0)%s Back\n\n' "$C_YELLOW" "$C_RESET"
 
         local choice val
@@ -163,6 +186,16 @@ settings_menu() {
                     LSCRIPT_BRANCH="$val"
                 fi
                 ;;
+            8)
+                if [[ "$(config_get CHECK_UPDATES_ON_START "yes")" == "yes" ]]; then
+                    config_set CHECK_UPDATES_ON_START "no"
+                    ui_info "Startup tool update check disabled."
+                else
+                    config_set CHECK_UPDATES_ON_START "yes"
+                    ui_ok "Startup tool update check enabled."
+                fi
+                sleep 1
+                ;;
             0|q|b|"") return 0 ;;
             *) ui_warn "Invalid choice."; sleep 1 ;;
         esac
@@ -170,10 +203,12 @@ settings_menu() {
 }
 
 show_banner() {
-    local col wlan mon
+    local col wlan mon ws target
     col="$(ui_logo_color "$(config_get LOGO_COLOR "red")")"
     wlan="$(config_get WLAN_IFACE "wlan0")"
     mon="$(config_get WLAN_MON_IFACE "${wlan}mon")"
+    ws="$(config_get ACTIVE_WORKSPACE "")"
+    target="$(config_get ACTIVE_TARGET "")"
 
     local wlan_col="$C_YELLOW"
     if ! net_iface_exists "$wlan"; then
@@ -186,23 +221,32 @@ show_banner() {
     printf '%s         ██║     ███████║  ███╔╝  ╚████╔╝ %s  %s (%s)\n' "$col" "$C_RESET" "$DISTRO_NAME" "$PKG_MANAGER"
     printf '%s         ██║     ██╔══██║ ███╔╝    ╚██╔╝  %s  github.com/%s\n' "$col" "$C_RESET" "$LSCRIPT_REPO"
     printf '%s    The  ███████╗██║  ██║███████╗   ██║  script%s\n' "$col" "$C_RESET"
-    printf '%s         ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   %s\n\n' "$col" "$C_RESET"
+    printf '%s         ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   %s\n' "$col" "$C_RESET"
+    if [[ -n "$ws" || -n "$target" ]]; then
+        printf '  %sWorkspace:%s %-18s %sTarget:%s %s\n' \
+            "$C_CYAN" "$C_RESET" "${ws:-none}" "$C_YELLOW" "$C_RESET" "${target:-unset}"
+    fi
+    printf '\n'
 
-    printf '  %sif%s) Interfaces (ip)     %sl%s) Local IPs & GW   %s|%s   %sscan%s) ARP-scan LAN\n' \
+    printf '  %sif%s) Interfaces (ip)      %sl%s) Local IPs & GW     %s|%s   %sscan%s) ARP-scan LAN\n' \
         "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 1%s) Enable %-12s %sd1%s) Disable %-8s %s|%s  %sstart%s) Start monitor mode\n' \
+    printf '  %s 1%s) Enable %-12s  %sd1%s) Disable %-10s%s|%s  %sstart%s) Start monitor mode\n' \
         "$wlan_col" "$C_RESET" "$wlan" "$wlan_col" "$C_RESET" "$wlan" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 2%s) Enable %-12s %sd2%s) Disable %-8s %s|%s   %sstop%s) Stop monitor mode\n' \
+    printf '  %s 2%s) Enable %-12s  %sd2%s) Disable %-10s%s|%s   %sstop%s) Stop monitor mode\n' \
         "$wlan_col" "$C_RESET" "$mon" "$wlan_col" "$C_RESET" "$mon" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 3%s) Change MAC          %sd3%s) Restore MAC      %s|%s %supdate%s) Check for updates\n' \
+    printf '  %s 3%s) Change MAC           %sd3%s) Restore MAC       %s|%s %supdate%s) Check for updates\n' \
         "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 4%s) Privacy (Tor/VPN)   %sgate%s) Open gateway   %s|%s %sdoctor%s) Diagnostics\n' \
+    printf '  %s 4%s) Privacy (Tor/VPN)    %sgate%s) Open gateway    %s|%s %sdoctor%s) Diagnostics\n' \
         "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 5%s) View public IP      %s 6%s) View MACs        %s|%s     %sks%s) Keyboard shortcuts\n' \
+    printf '  %s 5%s) View public IP       %s 6%s) View MACs         %s|%s     %sks%s) Keyboard shortcuts\n' \
         "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 7%s) Geolocate IP        %s 8%s) Bandwidth        %s|%s      %ss%s) Settings\n' \
+    printf '  %s 7%s) Geolocate IP         %s 8%s) Bandwidth         %s|%s      %ss%s) Settings\n' \
         "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
-    printf '  %s 9%s) TOOLS catalog       %s10%s) Wi-Fi auditing   %s|%s      %s0%s) Exit\n\n' \
+    printf '  %s 9%s) TOOLS catalog        %s10%s) Wi-Fi auditing    %s|%s   %skali%s) Kali installer\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s11%s) OSINT toolkit        %s12%s) Pentester helpers %s|%s      %so%s) Installed OS tools\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %ssearch%s) Search tools     %sws%s) Workspaces        %s|%s      %s0%s) Exit\n\n' \
         "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
 }
 
@@ -286,8 +330,24 @@ dispatch_choice() {
         9|tools)
             tools_menu
             ;;
+        kali)
+            tools_kali_profiles_menu
+            ;;
+        o|installed)
+            tools_scan_installed
+            ui_pause
+            ;;
         10|wifi)
             wifi_menu
+            ;;
+        11|osint)
+            osint_menu
+            ;;
+        12|p|pentest)
+            pentest_menu
+            ;;
+        ws|workspace)
+            pentest_workspace_menu
             ;;
         ks)
             shortcuts_menu
@@ -297,6 +357,14 @@ dispatch_choice() {
             ;;
         doctor)
             run_doctor
+            ui_pause
+            ;;
+        search)
+            tools_search
+            ui_pause
+            ;;
+        update-tools)
+            tools_update_all
             ui_pause
             ;;
         update)
@@ -338,6 +406,122 @@ main() {
                 run_doctor
                 exit 0
                 ;;
+            --scan-installed)
+                config_init_readonly
+                tools_scan_installed
+                exit 0
+                ;;
+            --import-kali)
+                config_init
+                tools_import_os_kali_tools
+                exit $?
+                ;;
+            --list-categories)
+                config_init_readonly
+                tools_list_categories
+                exit 0
+                ;;
+            --kali-installer)
+                config_init
+                tools_kali_profiles_menu
+                exit $?
+                ;;
+            --search)
+                config_init_readonly
+                tools_search "${2:-}"
+                exit $?
+                ;;
+            --install-metapackage)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing category. Usage: l --install-metapackage <category>"
+                    exit 1
+                fi
+                config_init
+                tools_install_metapackage "$2"
+                exit $?
+                ;;
+            --install)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing tool name. Usage: l --install <tool> [tool2 ...]"
+                    exit 1
+                fi
+                config_init
+                shift
+                local _t _rc=0
+                for _t in "$@"; do
+                    tools_install "$_t" || _rc=1
+                done
+                exit "$_rc"
+                ;;
+            --install-category)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing category. Usage: l --install-category <category>"
+                    exit 1
+                fi
+                config_init
+                tools_install_category "$2"
+                exit $?
+                ;;
+            --osint)
+                config_init
+                osint_menu
+                exit $?
+                ;;
+            --osint-domain)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing domain. Usage: l --osint-domain <domain>"
+                    exit 1
+                fi
+                config_init
+                osint_domain_recon "$2"
+                exit $?
+                ;;
+            --workspace)
+                if [[ -z "${2:-}" ]]; then
+                    config_init_readonly
+                    pentest_workspace_list
+                    exit 0
+                fi
+                config_init
+                pentest_workspace_init "$2" "${3:-}"
+                exit $?
+                ;;
+            --note)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing note text. Usage: l --note \"<text>\""
+                    exit 1
+                fi
+                config_init
+                shift
+                pentest_add_note "$*"
+                exit $?
+                ;;
+            --cidr)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing CIDR. Usage: l --cidr 192.168.1.0/24"
+                    exit 1
+                fi
+                pentest_cidr_calc "$2"
+                exit $?
+                ;;
+            --hash-id)
+                if [[ -z "${2:-}" ]]; then
+                    ui_err "Missing hash. Usage: l --hash-id <hash>"
+                    exit 1
+                fi
+                pentest_hash_identify "$2"
+                exit $?
+                ;;
+            --check-updates)
+                config_init
+                tools_startup_update_check "true"
+                exit $?
+                ;;
+            --update-tools)
+                config_init
+                tools_update_all
+                exit $?
+                ;;
             *)
                 config_init
                 net_detect_defaults
@@ -358,6 +542,7 @@ main() {
 
     ui_set_title "The LAZY Script v${LSCRIPT_VERSION}"
     accept_terms_if_needed
+    tools_startup_update_check
 
     while true; do
         ui_clear

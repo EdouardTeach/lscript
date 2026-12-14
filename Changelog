@@ -1,3 +1,20 @@
+3.2.0
+Added dedicated OSINT & Passive Reconnaissance section (lib/osint.sh + 14 dedicated modules in modules/osint/ + menu '11' / 'osint'): passive Domain Recon (DNS + SPF/DMARC + WHOIS), crt.sh Certificate Transparency subdomain discovery, HTTP security header checklist, SSL/TLS certificate & SAN inspector, IP/ASN intelligence, and quick OSINT tool launchers (subfinder, theHarvester, sherlock, holehe, spiderfoot, maigret).
+Added Pentester Daily Helpers & Engagement Workspaces (lib/pentest.sh + menu '12' / 'pentest' / 'ws'): structured engagement workspaces (recon/scans/web/loot/notes/screenshots) with active target shown in banner, auto-saved Nmap scan presets, one-click local HTTP file server with LAN/VPN URLs, timestamped Markdown notes logger ('l --note'), and offline toolbox (Base64, URL encode/decode, hash format identifier 'l --hash-id', CIDR subnet calculator 'l --cidr').
+Enhanced every Kali tool section to support both metapackage installation ('m') and single/multi tool installation ('i 1' or 'i 1 3 5', 'all', 'l --install-metapackage', 'l --install <tool...>').
+
+
+3.1.0
+Kali Linux Category Installer & OS Tool Scanner: aligned 81 declarative tool modules across 10 official Kali categories (kali-tools-information-gathering, vulnerability, web, passwords, wireless, sniffing-spoofing, reverse-engineering, forensics, reporting, plus system utilities).
+Added OS scanner ('l --scan-installed') to detect already-installed Kali/security tools on the host OS, including automatic discovery & import ('l --import-kali') of /usr/share/applications/kali-*.desktop entries on Kali Linux.
+Added Kali category & profile installer ('l --kali-installer' / 'l --install-category <cat>'): uses official kali-tools-* metapackages on Kali Linux, multi-source batch install (apt/pacman/dnf/brew/pipx/go/git) on other distros, plus a Kali Distrobox container helper on immutable OS (Bazzite/Silverblue).
+Added user-extensible custom tool modules in ~/.config/lscript/tools.d/*.conf (plus interactive creation wizard in the Tools menu).
+Smart immutable OS prioritization: on Bazzite/Silverblue/Kinoite, prefers user-space backends (brew -> pipx -> go -> git) before rpm-ostree layering.
+Added CLI & menu commands: 'l --list-categories', 'l --search <query>', 'l --install <tool>', 'l --install-category <cat>', and 'l --update-tools'.
+Added automatic startup tool update check ('CHECK_UPDATES_ON_START=yes', toggleable in Settings and callable via 'l --check-updates'): lists outdated installed tools (git, brew, apt/pacman/dnf) and lets the user approve all, select one by one, or skip.
+Enhanced 'l --doctor' to report loaded module counts and available secondary install backends (brew, pipx, go).
+
+
 3.0.0
 Complete modular rewrite and modernization fork (EdouardTeach/lscript).
 Added multi-distribution support: Debian/Kali/Ubuntu (apt), Arch/BlackArch (pacman), Fedora/Bazzite (dnf/rpm-ostree).

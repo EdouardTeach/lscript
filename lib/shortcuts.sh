@@ -12,7 +12,7 @@ declare -gA LSCRIPT_SHORTCUTS=()
 shortcuts_is_reserved() {
     local name="$1"
     case "$name" in
-        0|1|2|3|4|5|6|7|8|9|10|d1|d2|d3|if|l|g|gate|gateway|scan|start|stop|ks|s|tools|wifi|privacy|update|help|q|exit)
+        0|1|2|3|4|5|6|7|8|9|10|11|12|d1|d2|d3|if|l|g|gate|gateway|scan|start|stop|ks|s|tools|kali|installed|o|wifi|osint|p|pentest|ws|privacy|update|update-tools|search|doctor|help|q|exit)
             return 0
             ;;
         *)

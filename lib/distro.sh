@@ -152,6 +152,26 @@ pkg_name_for_distro() {
                 *) printf 'python3-pip' ;;
             esac
             ;;
+        dnsutils)
+            case "$family" in
+                arch) printf 'bind' ;;
+                fedora) printf 'bind-utils' ;;
+                *) printf 'dnsutils' ;;
+            esac
+            ;;
+        exiftool)
+            case "$family" in
+                arch) printf 'perl-image-exiftool' ;;
+                fedora) printf 'perl-Image-ExifTool' ;;
+                *) printf 'libimage-exiftool-perl' ;;
+            esac
+            ;;
+        wireshark)
+            case "$family" in
+                arch) printf 'wireshark-qt' ;;
+                *) printf 'wireshark' ;;
+            esac
+            ;;
         pipx)
             case "$family" in
                 arch) printf 'python-pipx' ;;
