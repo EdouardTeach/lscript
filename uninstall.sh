@@ -1,37 +1,94 @@
-#! /bin/bash
-function nounistall
-{
-	echo -e "I knew you are still lazy :D :D "
-	sleep 2
-	echo -e "If you want any feature to be added, contact me on FB"
-	sleep 2
-	echo -e " "
-	echo -e "Aris"
-	sleep 1
-	exit
+#!/usr/bin/env bash
+# uninstall.sh - Clean uninstaller for lscript v3
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DRY_RUN="false"
+AUTO_YES="false"
+PURGE="false"
+
+usage() {
+    cat <<EOF
+Usage: ./uninstall.sh [OPTIONS]
+
+Options:
+  --purge      Also delete user config and data (~/.config/lscript, ~/.local/share/lscript, ~/.cache/lscript)
+  --dry-run    Show what would be removed without deleting anything
+  -y, --yes    Skip confirmation prompts
+  -h, --help   Show this help message
+EOF
 }
-echo -e "Do you really want to uninstall the Lazy script from your system?(y/n)(Enter=no): "
-read CHUN
-if [ "$CHUN" = "y" ]
-then
-	echo -e "If you have any problems please contact me first."
-	echo -e "Do you still wanna get rid of me?(y/n)(Enter=no): "
-	read CHCHUN
-	if [ "$CHCHUN" = "y" ]
-	then
-		echo -e "Ok, uninstalling everything that has to do with lscript on your system"
-		sleep 4
-		rm -r /bin/lscript
-		echo -e "Done."
-		sleep 1
-		echo -e "You need to manually delete the lscript folder from your /root/ directory though..."
-		sleep 2
-		echo -e "Press any key to exit..."
-		read
-		exit
-	else
-		nounistall
-	fi
-else
-	nounistall
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --purge)   PURGE="true" ;;
+        --dry-run) DRY_RUN="true" ;;
+        -y|--yes)  AUTO_YES="true" ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'Unknown option: %s\n' "$1" >&2; usage; exit 1 ;;
+    esac
+    shift
+done
+
+# shellcheck source=lib/config.sh
+source "$SCRIPT_DIR/lib/config.sh"
+# shellcheck source=lib/distro.sh
+source "$SCRIPT_DIR/lib/distro.sh"
+# shellcheck source=lib/ui.sh
+source "$SCRIPT_DIR/lib/ui.sh"
+
+run_rm() {
+    if [[ "$DRY_RUN" == "true" ]]; then
+        printf '[dry-run] rm %s\n' "$*"
+    else
+        rm "$@"
+    fi
+}
+
+ui_header "Uninstalling lscript"
+
+if [[ "$AUTO_YES" == "false" ]]; then
+    if ! ui_confirm "Remove lscript command symlink(s)?" "n"; then
+        ui_info "Uninstall cancelled."
+        exit 0
+    fi
 fi
+
+removed_any="false"
+if [[ -L "${HOME}/.local/bin/l" || -f "${HOME}/.local/bin/l" ]]; then
+    run_rm -f "${HOME}/.local/bin/l"
+    ui_ok "Removed ${HOME}/.local/bin/l"
+    removed_any="true"
+fi
+
+if [[ -L "/usr/local/bin/l" || -f "/usr/local/bin/l" ]]; then
+    if [[ "$DRY_RUN" == "true" ]]; then
+        printf '[dry-run] sudo rm -f /usr/local/bin/l\n'
+    else
+        run_privileged rm -f "/usr/local/bin/l"
+    fi
+    ui_ok "Removed /usr/local/bin/l"
+    removed_any="true"
+fi
+
+if [[ "$removed_any" == "false" ]]; then
+    ui_info "No installed 'l' command found in ~/.local/bin or /usr/local/bin."
+fi
+
+if [[ "$PURGE" == "false" && "$AUTO_YES" == "false" ]]; then
+    if ui_confirm "Also delete config and data directories ($LSCRIPT_CONFIG_DIR, $LSCRIPT_DATA_DIR, $LSCRIPT_CACHE_DIR)?" "n"; then
+        PURGE="true"
+    fi
+fi
+
+if [[ "$PURGE" == "true" ]]; then
+    for dir in "$LSCRIPT_CONFIG_DIR" "$LSCRIPT_DATA_DIR" "$LSCRIPT_CACHE_DIR"; do
+        if [[ -d "$dir" ]]; then
+            run_rm -rf "$dir"
+            ui_ok "Removed $dir"
+        fi
+    done
+fi
+
+ui_ok "Uninstall complete. You may manually delete the repository folder ($SCRIPT_DIR) if no longer needed."

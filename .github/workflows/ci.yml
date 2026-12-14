@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run bash syntax checks
+        run: |
+          bash -n bin/l install.sh uninstall.sh lib/*.sh tests/*.sh
+
+      - name: Run ShellCheck
+        run: |
+          shellcheck -x bin/l install.sh uninstall.sh lib/*.sh tests/*.sh
+
+      - name: Run test suite
+        run: |
+          chmod +x tests/run_tests.sh
+          ./tests/run_tests.sh

@@ -1,3 +1,17 @@
+3.0.0
+Complete modular rewrite and modernization fork (EdouardTeach/lscript).
+Added multi-distribution support: Debian/Kali/Ubuntu (apt), Arch/BlackArch (pacman), Fedora/Bazzite (dnf/rpm-ostree).
+Replaced monolithic 10,855-line 'l' script and lh*/ls* helpers with clean modular libraries in lib/ and entrypoint bin/l.
+Migrated away from hardcoded /root/lscript and /bin/lscript to XDG directories (~/.config/lscript, ~/.local/share/lscript) and ~/.local/bin/l.
+Removed mandatory root execution; sudo is now invoked only for privileged operations.
+Migrated networking commands from deprecated ifconfig/iwconfig/Python 2 to ip, iw, and curl.
+Added automatic terminal emulator detection (ptyxis, qterminal, xfce4-terminal, gnome-terminal, konsole, alacritty, kitty, wezterm, foot, xterm) with headless fallback.
+Rewrote install.sh and uninstall.sh with Bash/Zsh/Fish PATH support, --user/--system/--dry-run/--purge flags.
+Replaced dead 2017-2020 Python 2 and obsolete tool installers with a curated, maintained multi-distro tools catalog.
+Rewrote custom keyboard shortcuts (ks) with direct CLI invocation support ('l <shortcut>').
+Added 'l --doctor' diagnostics, automated test suite (tests/run_tests.sh), and GitHub Actions CI workflow.
+
+
 2.1.5
 Remade installation menu, now you can select multiple tools at once.
 Fixed no output when handshake scanning.

@@ -1,0 +1,374 @@
+#!/usr/bin/env bash
+# bin/l - Main entrypoint for The LAZY Script (lscript v3)
+
+set -uo pipefail
+
+# Resolve real script directory even when invoked via symlink
+resolve_script_dir() {
+    local src="${BASH_SOURCE[0]}"
+    while [[ -L "$src" ]]; do
+        local dir
+        dir="$(cd -P "$(dirname "$src")" && pwd)"
+        src="$(readlink "$src")"
+        [[ "$src" != /* ]] && src="$dir/$src"
+    done
+    cd -P "$(dirname "$src")/.." && pwd
+}
+
+LSCRIPT_HOME="${LSCRIPT_HOME:-$(resolve_script_dir)}"
+export LSCRIPT_HOME
+
+# Load modular libraries
+# shellcheck source=lib/config.sh
+source "$LSCRIPT_HOME/lib/config.sh"
+# shellcheck source=lib/distro.sh
+source "$LSCRIPT_HOME/lib/distro.sh"
+# shellcheck source=lib/ui.sh
+source "$LSCRIPT_HOME/lib/ui.sh"
+# shellcheck source=lib/network.sh
+source "$LSCRIPT_HOME/lib/network.sh"
+# shellcheck source=lib/privacy.sh
+source "$LSCRIPT_HOME/lib/privacy.sh"
+# shellcheck source=lib/shortcuts.sh
+source "$LSCRIPT_HOME/lib/shortcuts.sh"
+# shellcheck source=lib/tools.sh
+source "$LSCRIPT_HOME/lib/tools.sh"
+# shellcheck source=lib/wifi.sh
+source "$LSCRIPT_HOME/lib/wifi.sh"
+# shellcheck source=lib/updater.sh
+source "$LSCRIPT_HOME/lib/updater.sh"
+
+show_cli_help() {
+    cat <<EOF
+The LAZY Script (lscript) v${LSCRIPT_VERSION}
+Repository: https://github.com/${LSCRIPT_REPO}
+
+Usage:
+  l                 Launch interactive menu
+  l --doctor        Show system, distro, terminal, and dependency diagnostics
+  l --version       Print version
+  l --help          Show this help message
+  l <shortcut>      Run a saved custom keyboard shortcut directly
+EOF
+}
+
+run_doctor() {
+    ui_header "lscript Diagnostics (v${LSCRIPT_VERSION})"
+    printf '  Install dir     : %s\n' "$LSCRIPT_HOME"
+    printf '  Config dir      : %s\n' "$LSCRIPT_CONFIG_DIR"
+    printf '  Data dir        : %s\n' "$LSCRIPT_DATA_DIR"
+    printf '  Repository      : https://github.com/%s (%s)\n' "$LSCRIPT_REPO" "$LSCRIPT_BRANCH"
+    printf '  Distribution    : %s (family: %s, immutable: %s)\n' "$DISTRO_NAME" "$DISTRO_FAMILY" "$IS_IMMUTABLE"
+    printf '  Package manager : %s\n' "$PKG_MANAGER"
+    printf '  Terminal        : %s\n' "$(detect_terminal 2>/dev/null || printf 'none / headless')"
+    printf '  WLAN / MON / ETH: %s / %s / %s\n\n' \
+        "$(config_get WLAN_IFACE "unset")" \
+        "$(config_get WLAN_MON_IFACE "unset")" \
+        "$(config_get ETH_IFACE "unset")"
+
+    printf '%sCore commands:%s\n' "$C_BOLD" "$C_RESET"
+    local cmd
+    for cmd in bash ip iw curl git sudo jq; do
+        if command -v "$cmd" >/dev/null 2>&1; then
+            printf '  %s[OK]%s %-12s %s\n' "$C_GREEN" "$C_RESET" "$cmd" "$(command -v "$cmd")"
+        else
+            printf '  %s[--]%s %-12s missing\n' "$C_RED" "$C_RESET" "$cmd"
+        fi
+    done
+}
+
+accept_terms_if_needed() {
+    if [[ "$(config_get TERMS_ACCEPTED "no")" == "yes" ]]; then
+        return 0
+    fi
+
+    ui_clear
+    ui_header "Authorized Use Notice"
+    cat <<EOF
+The LAZY Script (lscript) is a network administration and security auditing
+launcher intended strictly for educational use and authorized testing on
+systems and networks you own or have explicit written permission to test.
+
+You are solely responsible for complying with all applicable laws.
+EOF
+    printf '\n'
+    if ui_confirm "Do you agree to use this tool responsibly and legally?" "y"; then
+        config_set TERMS_ACCEPTED "yes"
+        return 0
+    else
+        ui_info "Exiting."
+        exit 0
+    fi
+}
+
+settings_menu() {
+    while true; do
+        ui_clear
+        ui_header "Settings"
+        printf '  %s1)%s Wireless interface   : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get WLAN_IFACE "unset")" "$C_RESET"
+        printf '  %s2)%s Monitor interface    : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get WLAN_MON_IFACE "unset")" "$C_RESET"
+        printf '  %s3)%s Ethernet interface   : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get ETH_IFACE "unset")" "$C_RESET"
+        printf '  %s4)%s Bandwidth interface  : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get IFTOP_IFACE "auto")" "$C_RESET"
+        printf '  %s5)%s Logo color           : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get LOGO_COLOR "red")" "$C_RESET"
+        printf '  %s6)%s Terminal emulator    : %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$(config_get TERMINAL_CMD "auto")" "$C_RESET"
+        printf '  %s7)%s Update repository    : %s%s (%s)%s\n' "$C_YELLOW" "$C_RESET" "$C_CYAN" "$LSCRIPT_REPO" "$LSCRIPT_BRANCH" "$C_RESET"
+        printf '  %s0)%s Back\n\n' "$C_YELLOW" "$C_RESET"
+
+        local choice val
+        read -r -p "Choose: " choice
+        case "$choice" in
+            1)
+                if val="$(net_select_interface "Select wireless interface")"; then
+                    config_set WLAN_IFACE "$val"
+                    config_set WLAN_MON_IFACE "${val}mon"
+                    ui_ok "WLAN_IFACE set to $val"
+                fi
+                ui_pause
+                ;;
+            2)
+                read -r -p "Monitor interface name: " val
+                [[ -n "$val" ]] && config_set WLAN_MON_IFACE "$val"
+                ;;
+            3)
+                if val="$(net_select_interface "Select ethernet interface")"; then
+                    config_set ETH_IFACE "$val"
+                    ui_ok "ETH_IFACE set to $val"
+                fi
+                ui_pause
+                ;;
+            4)
+                if val="$(net_select_interface "Select bandwidth monitor interface")"; then
+                    config_set IFTOP_IFACE "$val"
+                    ui_ok "IFTOP_IFACE set to $val"
+                fi
+                ui_pause
+                ;;
+            5)
+                read -r -p "Logo color (red/green/yellow/blue/magenta/cyan/white): " val
+                [[ -n "$val" ]] && config_set LOGO_COLOR "$val"
+                ;;
+            6)
+                read -r -p "Terminal command (blank for auto-detect): " val
+                config_set TERMINAL_CMD "$val"
+                ;;
+            7)
+                read -r -p "GitHub repo (owner/name) [${LSCRIPT_REPO}]: " val
+                if [[ -n "$val" ]]; then
+                    config_set REPO "$val"
+                    LSCRIPT_REPO="$val"
+                fi
+                read -r -p "Branch [${LSCRIPT_BRANCH}]: " val
+                if [[ -n "$val" ]]; then
+                    config_set BRANCH "$val"
+                    LSCRIPT_BRANCH="$val"
+                fi
+                ;;
+            0|q|b|"") return 0 ;;
+            *) ui_warn "Invalid choice."; sleep 1 ;;
+        esac
+    done
+}
+
+show_banner() {
+    local col wlan mon
+    col="$(ui_logo_color "$(config_get LOGO_COLOR "red")")"
+    wlan="$(config_get WLAN_IFACE "wlan0")"
+    mon="$(config_get WLAN_MON_IFACE "${wlan}mon")"
+
+    local wlan_col="$C_YELLOW"
+    if ! net_iface_exists "$wlan"; then
+        wlan_col="$C_RED"
+    fi
+
+    printf '\n'
+    printf '%s         ██╗      █████╗ ███████╗██╗   ██╗%s v%s\n' "$col" "$C_RESET" "$LSCRIPT_VERSION"
+    printf '%s         ██║     ██╔══██╗╚══███╔╝╚██╗ ██╔╝%s\n' "$col" "$C_RESET"
+    printf '%s         ██║     ███████║  ███╔╝  ╚████╔╝ %s  %s (%s)\n' "$col" "$C_RESET" "$DISTRO_NAME" "$PKG_MANAGER"
+    printf '%s         ██║     ██╔══██║ ███╔╝    ╚██╔╝  %s  github.com/%s\n' "$col" "$C_RESET" "$LSCRIPT_REPO"
+    printf '%s    The  ███████╗██║  ██║███████╗   ██║  script%s\n' "$col" "$C_RESET"
+    printf '%s         ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   %s\n\n' "$col" "$C_RESET"
+
+    printf '  %sif%s) Interfaces (ip)     %sl%s) Local IPs & GW   %s|%s   %sscan%s) ARP-scan LAN\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 1%s) Enable %-12s %sd1%s) Disable %-8s %s|%s  %sstart%s) Start monitor mode\n' \
+        "$wlan_col" "$C_RESET" "$wlan" "$wlan_col" "$C_RESET" "$wlan" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 2%s) Enable %-12s %sd2%s) Disable %-8s %s|%s   %sstop%s) Stop monitor mode\n' \
+        "$wlan_col" "$C_RESET" "$mon" "$wlan_col" "$C_RESET" "$mon" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 3%s) Change MAC          %sd3%s) Restore MAC      %s|%s %supdate%s) Check for updates\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 4%s) Privacy (Tor/VPN)   %sgate%s) Open gateway   %s|%s %sdoctor%s) Diagnostics\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 5%s) View public IP      %s 6%s) View MACs        %s|%s     %sks%s) Keyboard shortcuts\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 7%s) Geolocate IP        %s 8%s) Bandwidth        %s|%s      %ss%s) Settings\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+    printf '  %s 9%s) TOOLS catalog       %s10%s) Wi-Fi auditing   %s|%s      %s0%s) Exit\n\n' \
+        "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$C_RESET" "$C_RED" "$C_RESET" "$C_YELLOW" "$C_RESET"
+}
+
+dispatch_choice() {
+    local choice="$1"
+    local wlan mon
+    wlan="$(config_get WLAN_IFACE "wlan0")"
+    mon="$(config_get WLAN_MON_IFACE "${wlan}mon")"
+
+    case "$choice" in
+        0|q|exit)
+            exit 0
+            ;;
+        if)
+            net_show_interfaces
+            ui_pause
+            ;;
+        l)
+            net_local_ips_and_gateways
+            ui_pause
+            ;;
+        g|gate|gateway)
+            net_open_gateway
+            ui_pause
+            ;;
+        scan)
+            net_arp_scan
+            ui_pause
+            ;;
+        1)
+            net_iface_up "$wlan"
+            ui_pause
+            ;;
+        d1)
+            net_iface_down "$wlan"
+            ui_pause
+            ;;
+        2)
+            net_iface_up "$mon"
+            ui_pause
+            ;;
+        d2)
+            net_iface_down "$mon"
+            ui_pause
+            ;;
+        start)
+            wifi_start_monitor "$wlan"
+            ui_pause
+            ;;
+        stop)
+            wifi_stop_monitor "$mon"
+            ui_pause
+            ;;
+        3)
+            net_change_mac
+            ui_pause
+            ;;
+        d3)
+            net_restore_mac
+            ui_pause
+            ;;
+        4|privacy)
+            privacy_menu
+            ;;
+        5)
+            net_public_ip
+            ui_pause
+            ;;
+        6)
+            net_view_mac
+            ui_pause
+            ;;
+        7)
+            net_geolocate_ip
+            ui_pause
+            ;;
+        8)
+            net_bandwidth_monitor
+            ui_pause
+            ;;
+        9|tools)
+            tools_menu
+            ;;
+        10|wifi)
+            wifi_menu
+            ;;
+        ks)
+            shortcuts_menu
+            ;;
+        s|settings)
+            settings_menu
+            ;;
+        doctor)
+            run_doctor
+            ui_pause
+            ;;
+        update)
+            updater_menu
+            ui_pause
+            ;;
+        "")
+            return 0
+            ;;
+        *)
+            if shortcuts_resolve "$choice" >/dev/null 2>&1; then
+                shortcuts_run "$choice"
+                ui_pause
+            else
+                ui_warn "Unknown command: '$choice' (type 'ks' to define custom shortcuts)."
+                sleep 1
+            fi
+            ;;
+    esac
+}
+
+main() {
+    detect_distro
+
+    if [[ $# -gt 0 ]]; then
+        case "$1" in
+            -h|--help)
+                config_init_readonly
+                show_cli_help
+                exit 0
+                ;;
+            -v|--version)
+                printf 'lscript %s\n' "$LSCRIPT_VERSION"
+                exit 0
+                ;;
+            --doctor)
+                config_init_readonly
+                net_detect_defaults "false"
+                run_doctor
+                exit 0
+                ;;
+            *)
+                config_init
+                net_detect_defaults
+                if shortcuts_resolve "$1" >/dev/null 2>&1; then
+                    shortcuts_run "$1"
+                    exit $?
+                else
+                    ui_err "Unknown option or shortcut: $1"
+                    show_cli_help
+                    exit 1
+                fi
+                ;;
+        esac
+    fi
+
+    config_init
+    net_detect_defaults
+
+    ui_set_title "The LAZY Script v${LSCRIPT_VERSION}"
+    accept_terms_if_needed
+
+    while true; do
+        ui_clear
+        show_banner
+        local choice=""
+        if ! read -r -e -p "Choose: " choice; then
+            printf '\n'
+            break
+        fi
+        dispatch_choice "$choice"
+    done
+}
+
+main "$@"
